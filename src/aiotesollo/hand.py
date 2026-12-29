@@ -29,6 +29,7 @@ MODELS: dict[int, ModelSpec] = {
     0x2F02: ModelSpec(0x2F02, "DG-2F-M", 6, 2, 0.1),
     0x3F02: ModelSpec(0x3F02, "DG-3F-M", 12, 3, 0.1),
     0x4F02: ModelSpec(0x4F02, "DG-4F-M", 18, 4, 0.1),
+    0x5F02: ModelSpec(0x5F02, "DG-5F-M", 20, 5, 0.1),
     0x5F12: ModelSpec(0x5F12, "DG-5F-M left", 20, 5, 0.1),
     0x5F22: ModelSpec(0x5F22, "DG-5F-M right", 20, 5, 0.1),
     0x5F14: ModelSpec(0x5F14, "DG-5F-S left", 20, 5, 0.01),

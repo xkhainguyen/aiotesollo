@@ -232,12 +232,20 @@ def resolve_interface(interface: str | None, target_ip: str = DEFAULT_IP) -> str
     return cleaned
 
 
+def _configure_socket(sock: socket.socket, timeout: float) -> None:
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    for opt, val in (("TCP_KEEPIDLE", 1), ("TCP_KEEPINTVL", 1), ("TCP_KEEPCNT", 3)):
+        if hasattr(socket, opt):
+            sock.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), val)
+    sock.settimeout(timeout)
+
+
 def _open_tcp_socket(ip: str, port: int, *, timeout: float, interface: str | None) -> tuple[socket.socket, str | None]:
     resolved = resolve_interface(interface, ip)
     if resolved is None:
         sock = socket.create_connection((ip, port), timeout=2.0)
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        sock.settimeout(timeout)
+        _configure_socket(sock, timeout)
         return sock, None
 
     index = socket.if_nametoindex(resolved)
@@ -251,8 +259,7 @@ def _open_tcp_socket(ip: str, port: int, *, timeout: float, interface: str | Non
             raise OSError("Explicit interface binding is unsupported on this platform; pass interface='none'")
         sock.settimeout(2.0)
         sock.connect((ip, port))
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        sock.settimeout(timeout)
+        _configure_socket(sock, timeout)
     except BaseException:
         sock.close()
         raise

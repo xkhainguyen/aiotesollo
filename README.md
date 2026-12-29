@@ -104,6 +104,6 @@ MIT (see [LICENSE](LICENSE)). Bundled Tesollo DG-3F-M meshes are BSD 3-Clause (s
 ## Acknowledgments
 
 - API design, asyncio control architecture, and logo style inspired by [Younghyo Park](https://github.com/younghyopark) and the `aio*` robotics libraries ([aiofranka](https://github.com/younghyopark/aiofranka), [aioflexiv](https://github.com/younghyopark/aioflexiv), [aiowuji](https://github.com/younghyopark/aiowuji))
-- Tesollo Developer Mode TCP protocol client, hardware limits, and safety guard design adapted from work with [Vatsal Patel](https://github.com/patelvatsalv)
-- Tesollo DG-3F-M URDF/meshes from [Tesollo](https://github.com/tesollodelto/dg3f_m_ros2)
+- Hardware testing and DG-3F-M Developer Mode safety notes with [Vatsal Patel](https://github.com/patelvatsalv)
+- Official Developer Mode TCP protocol ([dg_tcp_comm](https://github.com/tesollodelto/dg_tcp_comm)) and DG-3F-M meshes ([dg3f_m_ros2](https://github.com/tesollodelto/dg3f_m_ros2)) from [Tesollo](https://github.com/tesollodelto) (BSD 3-Clause)
 - Trajectory generation with [Ruckig](https://github.com/pantor/ruckig)
