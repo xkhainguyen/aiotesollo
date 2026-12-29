@@ -184,10 +184,10 @@ class TesolloController:
         *,
         port: int | None = None,
         interface: str | None = "auto",
-        kp=60.0,
-        kd=3.0,
+        kp=150.0,
+        kd=6.0,
         friction=0.0,
-        max_duty: float = 15.0,
+        max_duty: float = 20.0,
         rate_hz: float = 200.0,
         max_temp: float = 55.0,
         max_current_mA: float = 250.0,
@@ -405,7 +405,10 @@ class TesolloController:
         if not self.dry_run:
             self._send_zero(repeat=1)
 
-        sample = self.transport.read()
+        samples = [self.transport.read() for _ in range(5)]
+        sample = samples[-1]
+        ft_frames = [s.ft for s in samples if s.ft is not None]
+        self._ft_baseline = np.median(np.stack(ft_frames, axis=0), axis=0) if ft_frames else None
         self._check_sample(sample, driven=())
         if outside_limits(sample.qpos):
             bad = [JOINT_NAMES[i] for i in outside_limits(sample.qpos)]
@@ -413,7 +416,6 @@ class TesolloController:
 
         self._vel.reset()
         qvel = self._vel.update(sample.host_ns, sample.qpos)
-        self._ft_baseline = None if sample.ft is None else sample.ft.copy()
         self._set_state(sample, qvel, np.zeros(self._dof, dtype=float))
         self.initial_qpos = sample.qpos.copy()
         self.q_desired = self.initial_qpos.copy()

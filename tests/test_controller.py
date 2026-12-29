@@ -111,10 +111,11 @@ def test_safety_stops_temp_and_force():
 
     async def _run_force():
         tr = FakeTransport()
+        tr.ft[:, 2] = -9.5  # un-tared unloaded F/T offset must not trip startup
         ctrl = TesolloController(tr, rate_hz=200.0, max_force_N=1.0, realtime_priority=False)
         await ctrl.start()
         try:
-            tr.ft[1, 2] = 1.5
+            tr.ft[1, 2] = -8.0  # +1.5 N delta from baseline
             with pytest.raises(RuntimeError, match="max_force_N"):
                 await ctrl.wait(0.2)
         finally:

@@ -43,8 +43,8 @@ async def main():
     await controller.start()
     try:
         controller.switch("impedance")
-        controller.kp = np.ones(controller.dof) * 60.0   # %/rad
-        controller.kd = np.ones(controller.dof) * 3.0    # %*s/rad
+        controller.kp = np.ones(controller.dof) * 150.0  # %/rad
+        controller.kd = np.ones(controller.dof) * 6.0    # %*s/rad
         controller.set_freq(50)
 
         q0 = controller.initial_qpos.copy()
@@ -88,7 +88,7 @@ After a successful hardware connection, `aiotesollo` saves the IP, port, and int
 ## Units & Modes
 
 - **Angles / velocities:** `qpos` in rad, `qvel` in rad/s (causal 30 ms windowed finite difference, avoiding the coarse `int8` wire velocity).
-- **Control effort:** PWM duty in `%` (`-100..100`, quantized to `0.1%` steps on the wire, bounded by `max_duty`, default `15.0%`, hard cap `30.0%`).
+- **Control effort:** PWM duty in `%` (`-100..100`, quantized to `0.1%` steps on the wire, bounded by `max_duty`, default `20.0%`, hard cap `30.0%`).
 - **`impedance` mode:** `duty = clip(kp * (q_desired - q) + kd * (qd_desired - qd) + friction * tanh(qd_desired / friction_velocity) + duty_ff, -max_duty, max_duty)` with `kp` in `%/rad` and `kd` in `%*s/rad`.
 - **`duty` mode:** sends `duty` (`%`) directly to all 12 motors.
 - **State (`controller.state`):** `qpos`, `qvel`, `duty`, `current_mA`, `temp_C`, `ft` (`(3, 6)` N and N*m, or `None`), `error`, `host_ns`.
