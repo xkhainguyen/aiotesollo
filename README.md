@@ -20,9 +20,10 @@ Hardware note: Tesollo Developer Mode holds the last received PWM duty if the ho
 ```bash
 git clone https://github.com/xkhainguyen/aiotesollo.git
 cd aiotesollo
-pip install -e .          # core: numpy, ruckig (zero vendor binary SDK needed)
-pip install -e ".[sim]"   # adds mujoco>=4.0 for TesolloController("mujoco"), HandModel, TesolloSim
-pip install -e ".[dev]"   # adds pytest + mujoco>=4.0
+pip install -e .            # core: numpy, ruckig (zero vendor binary SDK needed)
+pip install -e ".[sim]"     # adds mujoco>=4.0 for TesolloController("mujoco"), HandModel, TesolloSim
+pip install -e ".[viewer]"  # adds viser for `aiotesollo view` live 3D browser viewer
+pip install -e ".[dev]"     # adds pytest + mujoco>=4.0 + viser
 ```
 
 ## Hardware Setup
@@ -79,9 +80,12 @@ finally:
 
 ```text
 aiotesollo status [IP] [--port 502] [--interface auto] [--watch SECONDS]
+aiotesollo view [IP|mujoco] [--http-port 8080] [--mount down|up] [--control]
 aiotesollo zero-ft [IP] [--port 502] [--interface auto]
 aiotesollo zero-duty [IP] [--port 502] [--interface auto]
 ```
+
+`aiotesollo view` opens a live 3D browser dashboard (`http://127.0.0.1:8080`, requires `pip install "aiotesollo[viewer]"`) showing real-time mesh pose, 3D fingertip F/T force vectors, and telemetry. It runs read-only by default; pass `--control` for interactive joint-impedance sliders (starts disarmed at 0% duty with an immediate Zero-Duty E-Stop button).
 
 After a successful hardware connection, `aiotesollo` saves the IP, port, and interface in `~/.config/aiotesollo/config.json` (override with `AIOTESOLLO_CONFIG`).
 

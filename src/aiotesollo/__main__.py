@@ -99,6 +99,22 @@ def cmd_zero_duty(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_view(args: argparse.Namespace) -> int:
+    from .viewer import run_viewer
+
+    return run_viewer(
+        args.ip,
+        port_tcp=args.port,
+        interface=args.interface or "auto",
+        http_port=args.http_port,
+        host=args.host,
+        control=args.control,
+        mount=args.mount,
+        max_duty=args.max_duty,
+        max_force_N=None if args.max_force <= 0 else args.max_force,
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aiotesollo", description="Tesollo DG-3F-M Developer Mode tools")
     parser.add_argument("--version", action="version", version=f"aiotesollo {_get_version()}")
@@ -113,6 +129,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_conn(p_status)
     p_status.add_argument("--watch", type=float, default=0.0, help="Stream live telemetry for N seconds")
     p_status.set_defaults(func=cmd_status)
+
+    p_view = sub.add_parser("view", help="Open live 3D browser viewer (read-only unless --control)")
+    p_view.add_argument("ip", nargs="?", help=f"Hand IPv4 address, 'mujoco', or omit for saved/{DEFAULT_IP}")
+    p_view.add_argument("--port", type=int, default=None, help=f"TCP port (default: {DEFAULT_PORT})")
+    p_view.add_argument("--interface", default=None, help="Ethernet interface ('auto', 'none', 'enx...', 'en8')")
+    p_view.add_argument("--http-port", type=int, default=8080, help="Browser HTTP port (default: 8080)")
+    p_view.add_argument("--host", default="127.0.0.1", help="Bind address for browser server (default: 127.0.0.1)")
+    p_view.add_argument("--mount", choices=("up", "down"), default="down", help="Display orientation (default: down)")
+    p_view.add_argument("--control", action="store_true", help="Enable interactive impedance sliders (starts disarmed)")
+    p_view.add_argument("--max-duty", type=float, default=18.0, help="Duty cap in %% when --control is set (default: 18)")
+    p_view.add_argument("--max-force", type=float, default=2.0, help="F/T stop threshold in N when --control is set (0 disables)")
+    p_view.set_defaults(func=cmd_view)
 
     p_ft = sub.add_parser("zero-ft", help="Zero the fingertip F/T sensor offsets")
     add_conn(p_ft)
