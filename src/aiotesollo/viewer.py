@@ -102,6 +102,13 @@ def _mount_transform(mount: str) -> tuple[np.ndarray, np.ndarray]:
     return np.eye(3, dtype=float), np.zeros(3, dtype=float)
 
 
+def _default_camera_pose(mount: str) -> tuple[tuple[float, float, float], tuple[float, float, float]]:
+    """Return `(position, look_at)` framing the DG-3F-M hand cleanly at ~0.41 m."""
+    if mount == "down":
+        return (0.30, -0.26, 0.22), (0.0, 0.0, 0.13)
+    return (0.30, -0.26, 0.27), (0.0, 0.0, 0.16)
+
+
 def _display_to_model(pos_display: np.ndarray, mount: str) -> np.ndarray:
     rot, trans = _mount_transform(mount)
     return rot.T @ (np.asarray(pos_display, dtype=float) - trans)
@@ -298,6 +305,7 @@ class _SceneBase:
 
         self.server = viser.ViserServer(host=self.host, port=self.port)
         self.server.gui.configure_theme(dark_mode=False, control_width="medium")
+        self._apply_default_camera(clients=False)
 
         self._actual_handles: dict[int, object] = {}
         self._ghost_handles: dict[int, object] = {}
@@ -317,6 +325,23 @@ class _SceneBase:
         self._fixture_offset_mm = np.zeros(3, dtype=float)
         self._fixture_visible = True
         self._fixture_status_md = None
+
+    def _apply_default_camera(self, *, clients: bool = True) -> None:
+        pos, look_at = _default_camera_pose(self.mount)
+        fov = math.radians(45.0)
+        cam = self.server.initial_camera
+        cam.position = pos
+        cam.look_at = look_at
+        cam.up = (0.0, 0.0, 1.0)
+        cam.fov = fov
+        cam.near = 0.005
+        cam.far = 20.0
+        if clients:
+            for client in self.server.get_clients().values():
+                client.camera.position = pos
+                client.camera.look_at = look_at
+                client.camera.up_direction = (0.0, 0.0, 1.0)
+                client.camera.fov = fov
 
     def _build_base_scene(self, *, with_ghost: bool) -> None:
         self.server.scene.add_grid(
@@ -345,6 +370,15 @@ class _SceneBase:
                     opacity=0.32,
                     visible=False,
                 )
+
+        self._force_handle = self.server.scene.add_line_segments(
+            "/hand/ft_vectors",
+            points=np.zeros((3, 2, 3), dtype=np.float32),
+            colors=_FORCE_COLOR,
+            thickness=4.0,
+            thickness_units="screen",
+            visible=False,
+        )
 
         self._force_labels = [
             self.server.scene.add_label(
@@ -392,10 +426,16 @@ class _SceneBase:
             options=("down", "up"),
             initial_value=self.mount,
         )
+        reset_cam_btn = self.server.gui.add_button("Reset camera")
 
         @mount_dd.on_update
         def _on_mount(_event) -> None:
             self.mount = str(mount_dd.value)
+            self._apply_default_camera(clients=True)
+
+        @reset_cam_btn.on_click
+        def _on_reset_cam(_event) -> None:
+            self._apply_default_camera(clients=True)
 
         arrows_cb = self.server.gui.add_checkbox("Show 3D force arrows", initial_value=self._show_force_arrows)
         labels_cb = self.server.gui.add_checkbox("Show 3D force labels", initial_value=self._show_force_labels)
@@ -498,6 +538,8 @@ class _SceneBase:
 
     def _update_force_visuals(self, df: np.ndarray | None) -> None:
         if df is None:
+            if self._force_handle is not None:
+                self._force_handle.visible = False
             for lbl in self._force_labels:
                 lbl.visible = False
             return
@@ -519,14 +561,9 @@ class _SceneBase:
                 lbl.text = f"{FINGERS[f]}: {norm:.2f} N"
                 lbl.position = tuple(float(x) for x in (p_tip + label_offset))
 
-        self._force_handle = self.server.scene.add_line_segments(
-            "/hand/ft_vectors",
-            points=pts,
-            colors=_FORCE_COLOR,
-            thickness=4.0,
-            thickness_units="screen",
-            visible=self._show_force_arrows,
-        )
+        if self._force_handle is not None:
+            self._force_handle.points = pts
+            self._force_handle.visible = self._show_force_arrows
 
     def _apply_finger_states(self, states: list[str]) -> None:
         for f in range(3):
@@ -600,6 +637,8 @@ class TesolloViewer(_SceneBase):
 
         self._ft_tare: np.ndarray | None = None
         self._armed = False
+        self._armed_max_force_N = controller.max_force_N
+        self._last_logged_error: str | None = None
         self._control_mode = "impedance"
         self._syncing_sliders = False
         self._syncing_ik = False
@@ -620,6 +659,7 @@ class TesolloViewer(_SceneBase):
         self._ik_handles: list[object] = []
         self._ik_enabled = False
         self._status_md = None
+        self._reconnect_btn = None
         self._action_md = None
         self._rec_md = None
         self._enable_cb = None
@@ -731,6 +771,11 @@ class TesolloViewer(_SceneBase):
         dev_desc = self.controller.device_description or self.controller.transport.name
         self.server.gui.add_markdown(f"**aiotesollo** | {mode_tag}\n\n`{dev_desc}`")
         self._status_md = self.server.gui.add_markdown("Waiting for telemetry...")
+        self._reconnect_btn = self.server.gui.add_button("Reconnect / Resume telemetry", visible=False)
+
+        @self._reconnect_btn.on_click
+        def _on_reconnect(_event) -> None:
+            self._schedule_coro(self._reconnect_controller())
 
         tabs = self.server.gui.add_tab_group()
         with tabs.add_tab("Control" if self.control_enabled else "Monitor"):
@@ -1082,6 +1127,28 @@ class TesolloViewer(_SceneBase):
         if st is not None and st["ft"] is not None:
             self._ft_tare = st["ft"].copy()
 
+    async def _reconnect_controller(self) -> None:
+        self._disarm()
+        self._set_action_msg("Reconnecting controller...")
+        try:
+            await self.controller.stop()
+            self.controller.max_force_N = None
+            await self.controller.start()
+            st = self.controller.state
+            if st is not None:
+                self._target_q = st["qpos"].copy()
+                self._ft_tare = None if st["ft"] is None else st["ft"].copy()
+                self._sync_ui_from_target()
+            if self.control_enabled:
+                self.controller.switch("duty")
+                self.controller.set_now("duty", np.zeros(DOF, dtype=float))
+            self._last_logged_error = None
+            if self._reconnect_btn is not None:
+                self._reconnect_btn.visible = False
+            self._set_action_msg("Reconnected (disarmed at 0% duty).")
+        except Exception as exc:
+            self._set_action_msg(f"Reconnect failed: `{exc}`")
+
     def _arm(self) -> None:
         if self.controller.error is not None:
             if self._enable_cb is not None:
@@ -1089,6 +1156,11 @@ class TesolloViewer(_SceneBase):
             self._set_action_msg(f"Cannot arm: `{self.controller.error}`")
             return
         self._zero_duty_sliders()
+        # Re-baseline F/T to current unloaded reading before enabling force guard.
+        st = self.controller.state
+        if st is not None and st["ft"] is not None:
+            self.controller._ft_baseline = st["ft"].copy()
+        self.controller.max_force_N = self._armed_max_force_N
         if self._control_mode == "impedance":
             self._sync_sliders_to_actual()
             self.controller.switch("impedance")
@@ -1102,6 +1174,7 @@ class TesolloViewer(_SceneBase):
     def _disarm(self) -> None:
         self._cancel_move_task()
         self._armed = False
+        self.controller.max_force_N = None
         self._zero_duty_sliders()
         if self._enable_cb is not None and self._enable_cb.value:
             self._enable_cb.value = False
@@ -1187,6 +1260,15 @@ class TesolloViewer(_SceneBase):
         if st is None:
             return
 
+        if self.controller.error is not None and self.controller.error != self._last_logged_error:
+            self._last_logged_error = self.controller.error
+            self._armed = False
+            if self._enable_cb is not None and self._enable_cb.value:
+                self._enable_cb.value = False
+            if self._reconnect_btn is not None:
+                self._reconnect_btn.visible = True
+            print(f"[aiotesollo view] controller stopped: {self.controller.error}", flush=True)
+
         # Keep ghost hand and UI synced while a Ruckig preset move is running.
         if self._move_task is not None and not self._move_task.done() and self.controller.q_desired is not None:
             self._target_q = self.controller.q_desired.copy()
@@ -1231,6 +1313,8 @@ class TesolloViewer(_SceneBase):
     async def run(self, *, duration_s: float | None = None) -> None:
         """Start the controller and stream telemetry into the browser until interrupted."""
         self._loop = asyncio.get_running_loop()
+        # Start with force trip disabled while disarmed so passive hand manipulation stays live.
+        self.controller.max_force_N = None
         await self.controller.start()
         try:
             st = self.controller.state

@@ -270,6 +270,8 @@ class TesolloController:
         self._vel = _VelocityEstimator(window_s=velocity_window_s, dof=self._dof)
         self._recent_duty: deque[np.ndarray] = deque(maxlen=8)
         self._ft_baseline: np.ndarray | None = None
+        self._ft_grace_until_ns: int = 0
+        self._ft_rebaseline_samples: list[np.ndarray] = []
         self._switch_interval: float | None = None
         self._started = False
         self._shut_down = False
@@ -582,7 +584,7 @@ class TesolloController:
         self._raise_if_stopped()
 
     async def zero_ft(self) -> None:
-        """Zero the fingertip F/T sensor offsets on hardware and reset the software baseline."""
+        """Zero the fingertip F/T sensor offsets on hardware and re-baseline cleanly."""
         if self.transport is None:
             raise RuntimeError("Call await controller.start() first")
         self._raise_if_stopped()
@@ -591,8 +593,15 @@ class TesolloController:
             with self._io_lock:
                 if not self.dry_run:
                     self.transport.zero_ft()
-            if self.state is not None and self.state["ft"] is not None:
-                self._ft_baseline = np.zeros_like(self.state["ft"]) if not self.dry_run else self.state["ft"].copy()
+            if self.dry_run:
+                if self.state is not None and self.state["ft"] is not None:
+                    self._ft_baseline = self.state["ft"].copy()
+            else:
+                # Allow firmware offset write to settle before enforcing max_force_N again.
+                with self._lock:
+                    self._ft_baseline = None
+                    self._ft_rebaseline_samples = []
+                    self._ft_grace_until_ns = time.perf_counter_ns() + int(0.25e9)
 
         await asyncio.to_thread(_do)
 
@@ -674,7 +683,16 @@ class TesolloController:
                 )
 
         if self.max_force_N is not None and sample.ft is not None:
-            delta_f = sample.ft[:, :3] if self._ft_baseline is None else (sample.ft[:, :3] - self._ft_baseline[:, :3])
+            now_ns = time.perf_counter_ns()
+            if now_ns < self._ft_grace_until_ns:
+                return
+            if self._ft_baseline is None:
+                self._ft_rebaseline_samples.append(sample.ft.copy())
+                if len(self._ft_rebaseline_samples) >= 5:
+                    self._ft_baseline = np.median(np.stack(self._ft_rebaseline_samples, axis=0), axis=0)
+                    self._ft_rebaseline_samples.clear()
+                return
+            delta_f = sample.ft[:, :3] - self._ft_baseline[:, :3]
             norms = np.linalg.norm(delta_f, axis=1)
             peak = float(np.max(norms))
             if peak > self.max_force_N:
