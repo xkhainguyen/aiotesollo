@@ -41,8 +41,9 @@ _FIXTURE_COLOR = (220, 224, 230)
 _FINGER_PLOT_COLORS = ("#c0392b", "#2471a3", "#1e8449")
 _JOINT_PLOT_COLORS = ("#c0392b", "#2471a3", "#1e8449", "#b9770e")
 
-# Safe joint presets (rad). Open moves fingertips wide outward; Neutral is DEFAULT_HOME_QPOS.
+# Safe joint presets (rad). Straight/Open move fingertips wide outward; Neutral is DEFAULT_HOME_QPOS.
 PRESET_POSES: dict[str, np.ndarray] = {
+    "Straight": np.deg2rad([0.0, 0.0, 10.0, 0.0, -60.0, 0.0, 10.0, 0.0, 60.0, 0.0, 10.0, 0.0]),
     "Open": np.deg2rad([0.0, 0.0, 25.0, 10.0, -60.0, 0.0, 25.0, 10.0, 60.0, 0.0, 25.0, 10.0]),
     "Neutral": DEFAULT_HOME_QPOS.copy(),
     "Tripod Pinch": np.deg2rad([0.0, 0.0, 62.0, 42.0, -60.0, 0.0, 62.0, 42.0, 60.0, 0.0, 62.0, 42.0]),
@@ -690,16 +691,22 @@ class TesolloViewer(_SceneBase):
 
         self._loop.call_soon_threadsafe(_cancel)
 
+    def _clamp_to_safe_limits(self, q: np.ndarray) -> np.ndarray:
+        margin = self.controller.limit_margin_rad + math.radians(0.5)
+        return np.clip(np.asarray(q, dtype=float), JOINT_LIMITS[:, 0] + margin, JOINT_LIMITS[:, 1] - margin)
+
     def _start_preset_move(self, name: str, goal: np.ndarray) -> None:
         if self.controller.error is not None:
             self._set_action_msg(f"Stopped: `{self.controller.error}`")
             return
+        goal_arr = self._clamp_to_safe_limits(goal)
         if not self._armed or self._control_mode != "impedance":
-            self._set_action_msg(f"Arm output in `impedance` mode before moving to **{name}**.")
+            self._target_q = goal_arr.copy()
+            self._sync_ui_from_target()
+            self._set_action_msg(f"Targets set to **{name}** (arm in `impedance` mode to move hand).")
             return
         if self._loop is None or self._loop.is_closed():
             return
-        goal_arr = np.asarray(goal, dtype=float).copy()
         max_vel = float(self._ruckig_max_vel)
 
         def _launch() -> None:
@@ -805,8 +812,14 @@ class TesolloViewer(_SceneBase):
                 "Control mode", options=("impedance", "duty"), initial_value="impedance"
             )
             sync_btn = self.server.gui.add_button("Sync targets to actual")
+            reset_init_btn = self.server.gui.add_button("Reset joints (initial pose)")
+            reset_open_btn = self.server.gui.add_button("Reset joints (open)")
             duty_cap_sl = self.server.gui.add_slider(
                 "max_duty (%)", min=0.0, max=25.0, step=1.0, initial_value=float(self.controller.max_duty)
+            )
+            init_force = 0.0 if self._armed_max_force_N is None else float(self._armed_max_force_N)
+            force_cap_sl = self.server.gui.add_slider(
+                "max_force (N, 0=off)", min=0.0, max=25.0, step=0.5, initial_value=min(init_force, 25.0)
             )
             self._action_md = self.server.gui.add_markdown("Disarmed at 0% duty.")
 
@@ -830,6 +843,15 @@ class TesolloViewer(_SceneBase):
             def _on_sync(_event) -> None:
                 self._sync_sliders_to_actual()
 
+            @reset_init_btn.on_click
+            def _on_reset_init(_event) -> None:
+                if self.controller.initial_qpos is not None:
+                    self._start_preset_move("Initial pose", self.controller.initial_qpos)
+
+            @reset_open_btn.on_click
+            def _on_reset_open(_event) -> None:
+                self._start_preset_move("Open", PRESET_POSES["Open"])
+
             @duty_cap_sl.on_update
             def _on_duty_cap(_event) -> None:
                 new_cap = float(duty_cap_sl.value)
@@ -840,6 +862,13 @@ class TesolloViewer(_SceneBase):
                 self._duty_cmd = np.clip(self._duty_cmd, -new_cap, new_cap)
                 if self._armed and self._control_mode == "duty" and self.controller.error is None:
                     self.controller.set_now("duty", self._duty_cmd)
+
+            @force_cap_sl.on_update
+            def _on_force_cap(_event) -> None:
+                val = float(force_cap_sl.value)
+                self._armed_max_force_N = None if val <= 0.0 else val
+                if self._armed:
+                    self.controller.max_force_N = self._armed_max_force_N
 
         # Feature 1: Ruckig presets & bookmarks
         presets_folder = self.server.gui.add_folder("Ruckig presets & poses", expand_by_default=False)
@@ -949,6 +978,21 @@ class TesolloViewer(_SceneBase):
             folder = self.server.gui.add_folder(f"{finger} joints (deg)", expand_by_default=(f_idx == 1))
             self._imp_folders.append(folder)
             with folder:
+                reset_f_btn = self.server.gui.add_button(f"Reset {finger} to initial")
+
+                def _make_reset_finger_cb(idx: int, label: str):
+                    def _cb(_event) -> None:
+                        if self.controller.initial_qpos is None:
+                            return
+                        goal = self._target_q.copy()
+                        sl_f = slice(idx * 4, (idx + 1) * 4)
+                        goal[sl_f] = self.controller.initial_qpos[sl_f]
+                        self._start_preset_move(f"{label} initial", goal)
+
+                    return _cb
+
+                reset_f_btn.on_click(_make_reset_finger_cb(f_idx, finger))
+
                 for slot in range(4):
                     j = f_idx * 4 + slot
                     lo = float(JOINT_LIMITS_DEG[j, 0] + margin_deg)
@@ -1548,7 +1592,7 @@ def run_viewer(
     control: bool = False,
     mount: str | None = None,
     max_duty: float = 18.0,
-    max_force_N: float | None = 2.0,
+    max_force_N: float | None = 10.0,
     rate_hz: float = 200.0,
     duration_s: float | None = None,
     fixture_stl: str | Path | None = None,
