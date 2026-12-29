@@ -100,3 +100,9 @@ Every loop tick checks firmware error register, finite telemetry, motor temperat
 ## License
 
 MIT (see [LICENSE](LICENSE)). Bundled Tesollo DG-3F-M meshes are BSD 3-Clause (see [src/aiotesollo/models/dg3f_m/LICENSE](src/aiotesollo/models/dg3f_m/LICENSE)).
+
+## Acknowledgments
+
+- API design, asyncio control architecture, and logo style inspired by [Younghyo Park](https://github.com/younghyopark) and the `aio*` robotics libraries ([aiofranka](https://github.com/younghyopark/aiofranka), [aioflexiv](https://github.com/younghyopark/aioflexiv), [aiowuji](https://github.com/younghyopark/aiowuji))
+- Tesollo DG-3F-M Developer Mode TCP protocol and meshes from [Tesollo](https://github.com/tesollodelto/dg3f_m_ros2)
+- Trajectory generation with [Ruckig](https://github.com/pantor/ruckig)
