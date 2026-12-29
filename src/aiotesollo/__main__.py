@@ -112,9 +112,6 @@ def cmd_view(args: argparse.Namespace) -> int:
         mount=args.mount,
         max_duty=args.max_duty,
         max_force_N=None if args.max_force <= 0 else args.max_force,
-        fixture_stl=args.fixture_stl,
-        record_dir=args.record_dir,
-        replay=args.replay,
     )
 
 
@@ -139,13 +136,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_view.add_argument("--interface", default=None, help="Ethernet interface ('auto', 'none', 'enx...', 'en8')")
     p_view.add_argument("--http-port", type=int, default=8080, help="Browser HTTP port (default: 8080)")
     p_view.add_argument("--host", default="127.0.0.1", help="Bind address for browser server (default: 127.0.0.1)")
-    p_view.add_argument("--mount", choices=("up", "down"), default=None, help="Display orientation (default: down, or recorded value in --replay)")
-    p_view.add_argument("--control", action="store_true", help="Enable interactive impedance/duty control (starts disarmed)")
+    p_view.add_argument("--mount", choices=("up", "down"), default="down", help="Display orientation (default: down)")
+    p_view.add_argument("--control", action="store_true", help="Enable interactive joint sliders (starts disarmed)")
     p_view.add_argument("--max-duty", type=float, default=18.0, help="Duty cap in %% when --control is set (default: 18)")
     p_view.add_argument("--max-force", type=float, default=10.0, help="F/T stop threshold in N when --control is set (default: 10, 0 disables)")
-    p_view.add_argument("--fixture-stl", default=None, help="Optional STL/OBJ fixture mesh to overlay in the 3D scene")
-    p_view.add_argument("--record-dir", default="logs", help="Directory for saved .npz recordings (default: logs)")
-    p_view.add_argument("--replay", default=None, help="Replay a recorded .npz file offline without hardware")
     p_view.set_defaults(func=cmd_view)
 
     p_ft = sub.add_parser("zero-ft", help="Zero the fingertip F/T sensor offsets")
