@@ -603,7 +603,7 @@ class _SceneBase:
             near_limit = bool(
                 np.any((q[sl] < JOINT_LIMITS[sl, 0] + warn_margin) | (q[sl] > JOINT_LIMITS[sl, 1] - warn_margin))
             )
-            close_clearance = self._last_slacks[f] < 0.003
+            close_clearance = self._last_slacks[f] < 0.0
             high_force = bool(max_force_N is not None and ft_norms is not None and ft_norms[f] > 0.8 * max_force_N)
             if close_clearance or high_force:
                 states.append("alert")
