@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .hand import DOF, FINGERS
+from .hand import DOF, FINGERS, JOINT_LIMITS
 
 MODEL_DIR = Path(__file__).resolve().parent / "models" / "dg3f_m"
 DEFAULT_XML = MODEL_DIR / "dg3f_m.xml"
@@ -68,6 +68,48 @@ class HandModel:
         if finger not in FINGERS:
             raise ValueError(f"finger must be one of {FINGERS}, got {finger!r}")
         return Clearance(self, finger, reference, margin)
+
+    def solve_finger_ik(
+        self,
+        finger_idx: int,
+        target_pos: np.ndarray,
+        q_init: np.ndarray,
+        *,
+        margin_rad: float = 0.09,
+        damping: float = 0.02,
+        max_iters: int = 25,
+        tol_m: float = 5e-4,
+    ) -> np.ndarray:
+        """Damped least-squares 3D fingertip position IK for one 4-DOF finger (model frame)."""
+        if not (0 <= finger_idx < len(FINGERS)):
+            raise ValueError(f"finger_idx must be in 0..{len(FINGERS) - 1}")
+        q = np.asarray(q_init, dtype=float).copy()
+        target = np.asarray(target_pos, dtype=float)
+        sl = slice(finger_idx * 4, (finger_idx + 1) * 4)
+        lo = JOINT_LIMITS[sl, 0] + margin_rad
+        hi = JOINT_LIMITS[sl, 1] - margin_rad
+        sid = int(self._tip_ids[finger_idx])
+        jacp = np.zeros((3, self.model.nv), dtype=float)
+        jacr = np.zeros((3, self.model.nv), dtype=float)
+        dof_cols = self.model.jnt_dofadr[
+            [self.model.joint(MJCF_JOINTS[j]).id for j in range(sl.start, sl.stop)]
+        ]
+        eye3 = (damping * damping) * np.eye(3, dtype=float)
+
+        for _ in range(max_iters):
+            self.pose(q)
+            self._mujoco.mj_comPos(self.model, self.data)
+            err = target - self.data.site_xpos[sid]
+            if float(np.linalg.norm(err)) <= tol_m:
+                break
+            self._mujoco.mj_jacSite(self.model, self.data, jacp, jacr, sid)
+            J = jacp[:, dof_cols]
+            dq = J.T @ np.linalg.solve(J @ J.T + eye3, err)
+            step_norm = float(np.linalg.norm(dq))
+            if step_norm > 0.25:
+                dq *= 0.25 / step_norm
+            q[sl] = np.clip(q[sl] + dq, lo, hi)
+        return q
 
 
 class Clearance:

@@ -80,12 +80,13 @@ finally:
 
 ```text
 aiotesollo status [IP] [--port 502] [--interface auto] [--watch SECONDS]
-aiotesollo view [IP|mujoco] [--http-port 8080] [--mount down|up] [--control]
+aiotesollo view [IP|mujoco] [--http-port 8080] [--mount down|up] [--control] [--fixture-stl PATH] [--record-dir logs]
+aiotesollo view --replay logs/tesollo_YYYYMMDD_HHMMSS.npz [--fixture-stl PATH]
 aiotesollo zero-ft [IP] [--port 502] [--interface auto]
 aiotesollo zero-duty [IP] [--port 502] [--interface auto]
 ```
 
-`aiotesollo view` opens a live 3D browser dashboard (`http://127.0.0.1:8080`, requires `pip install "aiotesollo[viewer]"`) showing real-time mesh pose, 3D fingertip F/T force vectors, and telemetry. It runs read-only by default; pass `--control` for interactive joint-impedance sliders (starts disarmed at 0% duty with an immediate Zero-Duty E-Stop button).
+`aiotesollo view` opens a live 3D browser dashboard (`http://127.0.0.1:8080`, requires `pip install "aiotesollo[viewer]"`) with three tabs: Control/Monitor (read-only by default; pass `--control` for disarmed-at-0% impedance or direct PWM duty sliders, Ruckig preset/bookmark moves, per-finger `kp`/`kd`/`friction` gains, 3D fingertip IK drag handles, and an immediate Zero-Duty E-Stop button), Plots (rolling `|dF|` force, joint tracking, duty, and current charts), and Record & Scene (one-click `.npz` recording, software and hardware F/T zeroing, 3D force arrows and labels, joint-limit and self-collision color highlights, and optional `--fixture-stl` mesh overlay). Recorded `.npz` files can be inspected offline with `aiotesollo view --replay <file.npz>`.
 
 After a successful hardware connection, `aiotesollo` saves the IP, port, and interface in `~/.config/aiotesollo/config.json` (override with `AIOTESOLLO_CONFIG`).
 
