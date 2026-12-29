@@ -290,7 +290,8 @@ class TesolloViewer:
             "/hand/ft_vectors",
             points=pts,
             colors=_FORCE_COLOR,
-            line_width=4.0,
+            thickness=4.0,
+            thickness_units="screen",
         )
 
     def _update_status_text(self, st: dict) -> None:
@@ -392,7 +393,8 @@ def run_viewer(
         control=control,
         mount=mount,
     )
-    print(f"Open http://{host}:{http_port} in your browser (Ctrl+C to stop).", flush=True)
+    actual_port = viewer.server.get_port()
+    print(f"Open http://{host}:{actual_port} in your browser (Ctrl+C to stop).", flush=True)
     try:
         asyncio.run(viewer.run(duration_s=duration_s))
     except KeyboardInterrupt:
